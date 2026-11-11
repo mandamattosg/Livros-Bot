@@ -161,7 +161,7 @@ class HandleTextLinkPositionTests(unittest.TestCase):
     def tearDown(self) -> None:
         Base.metadata.drop_all(self.engine)
 
-    def _send(self, text: str) -> None:
+    def _send(self, text: str) -> str:
         import asyncio
 
         from app.bot import telegram_bot
@@ -172,19 +172,26 @@ class HandleTextLinkPositionTests(unittest.TestCase):
         update.effective_user.id = 123
         with patch.object(telegram_bot, "SessionLocal", self.Session):
             asyncio.run(telegram_bot.handle_text(update, MagicMock()))
+        return update.message.reply_text.call_args.args[0]
 
     def _reasons(self) -> list[str]:
         with self.Session() as session:
             return [failure.reason for failure in session.query(RegistrationFailure).all()]
 
-    def test_records_shared_text_with_link_in_the_middle(self) -> None:
-        self._send("Confira este produto na Amazon! https://a.co/d/abc123")
+    def test_shared_text_with_link_in_the_middle_explains_and_records(self) -> None:
+        from app.bot.telegram_bot import LINK_WITH_TEXT_MESSAGE
 
+        reply = self._send("Confira este produto na Amazon! https://a.co/d/abc123")
+
+        self.assertEqual(reply, LINK_WITH_TEXT_MESSAGE)
         self.assertEqual(self._reasons(), [LINK_NOT_AT_START])
 
-    def test_ignores_plain_text_without_link(self) -> None:
-        self._send("oi, tudo bem?")
+    def test_plain_text_without_link_gets_help_and_is_not_recorded(self) -> None:
+        from app.bot.telegram_bot import LINK_WITH_TEXT_MESSAGE
 
+        reply = self._send("oi, tudo bem?")
+
+        self.assertNotEqual(reply, LINK_WITH_TEXT_MESSAGE)
         self.assertEqual(self._reasons(), [])
 
 

@@ -20,6 +20,11 @@ from app.utils.affiliate_link import build_affiliate_link
 
 logger = get_logger("app.bot.telegram_bot")
 
+LINK_WITH_TEXT_MESSAGE = (
+    "⚠️ Recebi um texto junto com o link, e para cadastrar o livro preciso só do link.\n\n"
+    "Copie apenas o endereço (ex.: https://a.co/d/...) e envie novamente, sem nenhum outro texto. 📲"
+)
+
 
 def is_admin_user(update: Update) -> bool:
     admin_id = (settings.ADMIN_TELEGRAM_ID or "").strip()
@@ -224,6 +229,8 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                 record_registration_failure(db, str(update.effective_user.id), LINK_NOT_AT_START, link=message_text)
             finally:
                 db.close()
+            await update.message.reply_text(LINK_WITH_TEXT_MESSAGE)
+            return
         await update.message.reply_text(build_help_message(is_admin=is_admin_user(update)))
         return
 
