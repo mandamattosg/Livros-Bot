@@ -20,7 +20,7 @@ from app.models.registration_failure import (
 from app.models.user import User
 from app.models.user_product import UserProduct
 from app.services.admin_report_service import build_admin_report_message, get_registration_failure_stats
-from app.services.product_service import ProductService
+from app.services.product_service import INVALID_LINK_MESSAGE, ProductService
 from app.services.registration_failure_service import record_registration_failure
 from app.utils.datetime_utc import utc_now
 
@@ -55,9 +55,10 @@ class RegistrationFailureRecordingTests(unittest.TestCase):
         return self.session.query(RegistrationFailure).all()
 
     def test_records_invalid_link(self, _get: MagicMock) -> None:
-        product, _ = self.service.register_product("123", "https://example.com/livro")
+        product, message = self.service.register_product("123", "https://example.com/livro")
 
         self.assertIsNone(product)
+        self.assertEqual(message, INVALID_LINK_MESSAGE)
         [failure] = self._failures()
         self.assertEqual(failure.reason, INVALID_LINK)
         self.assertEqual(failure.user_id, self.user.id)

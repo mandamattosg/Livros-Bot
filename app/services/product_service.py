@@ -14,6 +14,11 @@ from app.services.registration_failure_service import record_registration_failur
 from app.utils.parse_link import extract_asin
 
 ALREADY_MONITORED_MESSAGE = "Você já está monitorando este livro."
+INVALID_LINK_MESSAGE = (
+    "⚠️ Não consegui reconhecer esse link.\n\n"
+    "Copie o link diretamente da página do livro no site ou app da Amazon "
+    "(ex.: https://a.co/d/...) e envie novamente. 📲"
+)
 
 
 
@@ -40,7 +45,7 @@ class ProductService:
         asin = extract_asin(link)
         if not asin:
             record_registration_failure(self.db, user_id, INVALID_LINK, link=link)
-            return None, "Link inválido da Amazon."
+            return None, INVALID_LINK_MESSAGE
 
         existing_product = self.db.query(Product).filter(Product.asin == asin).first()
         if existing_product is None:
