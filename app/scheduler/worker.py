@@ -80,7 +80,7 @@ class MonitoringWorker:
             batch = self.run_once()
             if not batch:
                 if results:
-                    send_monitoring_execution_report(results)
+                    self._send_cycle_report(results)
                 return results
             results.extend(batch)
 
@@ -118,6 +118,9 @@ class MonitoringWorker:
                 self.batch_size,
                 self.poll_interval,
             )
+            # Resultados acumulados de um ciclo do refresh_prices (vários lotes/requisições),
+            # enviados ao admin numa única mensagem quando a fila esvazia por completo.
+            cycle_results: list[dict[str, Any]] = []
             while True:
                 try:
                     lock_is_owned = lock_service.refresh(self.worker_name, owner_id, self.lock_ttl)
@@ -139,16 +142,16 @@ class MonitoringWorker:
                     time.sleep(min(max(self.poll_interval, 0.2), 30.0))
                     continue
                 if not results:
+                    if cycle_results and not self._has_unfinished_jobs():
+                        self._send_cycle_report(cycle_results)
+                        cycle_results = []
                     time.sleep(max(self.poll_interval, 0.2))
                     continue
 
                 logger.info("Monitoring worker processou %s item(ns).", len(results))
                 for result in results:
                     logger.info("Resultado do monitoring worker: %s", result)
-                try:
-                    send_monitoring_execution_report(results)
-                except Exception:
-                    logger.exception("Falha ao enviar relatÃ³rio do monitoring worker")
+                cycle_results.extend(results)
                 time.sleep(max(self.batch_sleep, 0.0))
         finally:
             try:
@@ -294,6 +297,23 @@ class MonitoringWorker:
         if latest_entry is None or latest_entry.price is None:
             return None
         return Decimal(str(latest_entry.price))
+
+    def _has_unfinished_jobs(self) -> bool:
+        db = self.session_factory()
+        try:
+            return MonitoringQueueService(db).has_unfinished_jobs()
+        finally:
+            db.close()
+
+    def _send_cycle_report(self, results: list[dict[str, Any]]) -> None:
+        # Um produto pode aparecer mais de uma vez no ciclo (ex.: rate limit e retry); vale o último resultado.
+        final_by_key: dict[Any, dict[str, Any]] = {}
+        for result in results:
+            final_by_key[result.get("product_id") or result.get("asin") or id(result)] = result
+        try:
+            send_monitoring_execution_report(list(final_by_key.values()))
+        except Exception:
+            logger.exception("Falha ao enviar relatório do monitoring worker")
 
     def _reset_stuck_processing_jobs(self) -> int:
         db = self.session_factory()

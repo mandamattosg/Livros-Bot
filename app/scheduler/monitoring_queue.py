@@ -83,6 +83,16 @@ class MonitoringQueueService:
 
         return [ProductMonitoringJob(queue_id=item.id, product_id=item.product_id) for item in items]
 
+    def has_unfinished_jobs(self) -> bool:
+        """True enquanto houver itens pendentes (inclusive aguardando retry) ou em processamento."""
+
+        return (
+            self.db.query(MonitoringQueueItem.id)
+            .filter(MonitoringQueueItem.status.in_(("pending", "processing")))
+            .first()
+            is not None
+        )
+
     def mark_completed(self, queue_id: int) -> None:
         item = self.db.query(MonitoringQueueItem).filter(MonitoringQueueItem.id == queue_id).first()
         if item is None:

@@ -33,7 +33,7 @@ def _format_promotion(result: dict[str, Any]) -> str:
 
 
 def build_monitoring_execution_report(results: list[dict[str, Any]]) -> str:
-    """Resumo curto de uma requisição do monitoring worker: produtos, promoções e alertas."""
+    """Resumo curto de uma execução do refresh_prices (todos os lotes): produtos, promoções e alertas."""
 
     promotions = [r for r in results if r.get("drop_detected", False)]
     total_alerts = sum(r.get("notifications_queued", 0) for r in results)
@@ -60,7 +60,7 @@ def build_monitoring_execution_report(results: list[dict[str, Any]]) -> str:
 
 
 def send_monitoring_execution_report(results: list[dict[str, Any]]) -> bool:
-    """Envia ao admin uma única mensagem de resumo da requisição."""
+    """Envia ao admin uma única mensagem de resumo da execução."""
 
     if not results:
         return False

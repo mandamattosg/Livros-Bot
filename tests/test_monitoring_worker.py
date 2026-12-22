@@ -172,3 +172,83 @@ class MonitoringWorkerTests(unittest.TestCase):
         queue_item = self.session.query(MonitoringQueue).first()
         self.assertEqual(queue_item.status, "pending")
         self.assertEqual(queue_item.retry_count, 1)
+
+class MonitoringCycleReportTests(unittest.TestCase):
+    """Um único relatório ao admin por execução do refresh_prices, não por requisição."""
+
+    def setUp(self) -> None:
+        self.engine = create_engine("sqlite:///:memory:")
+        self.Session = sessionmaker(bind=self.engine)
+        Base.metadata.create_all(self.engine)
+
+    def tearDown(self) -> None:
+        Base.metadata.drop_all(self.engine)
+
+    def test_drain_pending_sends_one_report_for_all_batches(self) -> None:
+        session = self.Session()
+        products = [Product(asin=f"ASIN{i}", title=f"Livro {i}") for i in range(3)]
+        session.add_all(products)
+        session.flush()
+        for i, product in enumerate(products):
+            user = User(telegram_id=f"u{i}", username=f"u{i}")
+            session.add(user)
+            session.flush()
+            session.add(UserProduct(user_id=user.id, product_id=product.id))
+            session.add(MonitoringQueue(product_id=product.id, status="pending"))
+        session.commit()
+        session.close()
+
+        def fake_get_items(asins):
+            return {"itemsResult": {"items": [{"asin": a, "offersV2": {"listings": [{"price": {"amount": 10.0}}]}} for a in asins]}}
+
+        with patch("app.services.update_service.AmazonClient.get_items", side_effect=fake_get_items) as get_items, patch(
+            "app.scheduler.worker.send_monitoring_execution_report"
+        ) as send_report:
+            MonitoringWorker(self.Session, batch_size=1).drain_pending()
+
+        self.assertEqual(get_items.call_count, 3)
+        send_report.assert_called_once()
+        self.assertEqual(len(send_report.call_args.args[0]), 3)
+
+    def test_run_forever_waits_for_queue_to_empty_and_reports_once(self) -> None:
+        batch_1 = [
+            {"product_id": 1, "asin": "A1", "status": "rate_limited", "drop_detected": False, "notifications_queued": 0},
+            {"product_id": 2, "asin": "A2", "status": "updated", "drop_detected": False, "notifications_queued": 0},
+        ]
+        batch_2 = [{"product_id": 3, "asin": "A3", "status": "updated", "drop_detected": True, "notifications_queued": 2}]
+        retry = [{"product_id": 1, "asin": "A1", "status": "updated", "drop_detected": False, "notifications_queued": 0}]
+
+        worker = MonitoringWorker(self.Session, batch_size=2)
+        with patch("app.scheduler.worker.WorkerLockService") as lock_cls, patch(
+            "app.scheduler.worker.send_monitoring_execution_report"
+        ) as send_report, patch("app.scheduler.worker.time.sleep"), patch.object(
+            worker, "_reset_stuck_processing_jobs", return_value=0
+        ), patch.object(
+            worker, "run_once", side_effect=[batch_1, batch_2, [], retry, []]
+        ), patch.object(
+            # 1º vazio: ainda há um retry agendado; 2º vazio: fila concluída.
+            worker, "_has_unfinished_jobs", side_effect=[True, False]
+        ):
+            lock_cls.return_value.acquire.return_value = True
+            lock_cls.return_value.refresh.side_effect = [True] * 5 + [False]
+            worker.run_forever()
+
+        send_report.assert_called_once()
+        reported = {r["product_id"]: r["status"] for r in send_report.call_args.args[0]}
+        self.assertEqual(reported, {1: "updated", 2: "updated", 3: "updated"})
+
+    def test_has_unfinished_jobs_counts_delayed_retries(self) -> None:
+        from datetime import timedelta
+
+        from app.scheduler.monitoring_queue import MonitoringQueueService
+        from app.utils.datetime_utc import utc_now
+
+        session = self.Session()
+        service = MonitoringQueueService(session)
+        self.assertFalse(service.has_unfinished_jobs())
+
+        session.add(MonitoringQueue(product_id=1, status="pending", available_at=utc_now() + timedelta(seconds=30)))
+        session.commit()
+        self.assertEqual(service.claim_pending_jobs(10), [])
+        self.assertTrue(service.has_unfinished_jobs())
+        session.close()
