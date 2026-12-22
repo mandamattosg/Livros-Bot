@@ -76,13 +76,11 @@ class MonitoringWorker:
 
     def drain_pending(self) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
-        start_time = time.time()
         while True:
             batch = self.run_once()
             if not batch:
-                execution_time = time.time() - start_time
                 if results:
-                    send_monitoring_execution_report(results, execution_time)
+                    send_monitoring_execution_report(results)
                 return results
             results.extend(batch)
 
@@ -133,7 +131,6 @@ class MonitoringWorker:
                     logger.warning("Monitoring worker perdeu o lock e será encerrado.")
                     return
 
-                batch_start_time = time.time()
                 try:
                     results = self.run_once()
                 except Exception:
@@ -145,12 +142,11 @@ class MonitoringWorker:
                     time.sleep(max(self.poll_interval, 0.2))
                     continue
 
-                batch_execution_time = time.time() - batch_start_time
                 logger.info("Monitoring worker processou %s item(ns).", len(results))
                 for result in results:
                     logger.info("Resultado do monitoring worker: %s", result)
                 try:
-                    send_monitoring_execution_report(results, batch_execution_time)
+                    send_monitoring_execution_report(results)
                 except Exception:
                     logger.exception("Falha ao enviar relatÃ³rio do monitoring worker")
                 time.sleep(max(self.batch_sleep, 0.0))
