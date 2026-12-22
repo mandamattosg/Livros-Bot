@@ -112,12 +112,15 @@ class NotificationService:
     def _build_message(self, product: Product, drop_event: dict) -> str:
         previous_price = drop_event.get("previous_price", Decimal("0"))
         new_price = drop_event.get("new_price", Decimal("0"))
-        difference = drop_event.get("difference", Decimal("0"))
+        percentage = drop_event.get("percentage")
+        if percentage is None and previous_price:
+            percentage = (previous_price - new_price) / previous_price * 100
+        drop_text = f" (-{percentage:.0f}%)" if percentage else ""
 
         return (
             f"🚨 Queda de preço detectada!\n\n"
             f"🛍️ Produto: {product.title or product.asin}\n\n"
             f"💸 De: R$ {previous_price:.2f}\n"
-            f"🔥 Por: R$ {new_price:.2f}\n\n"
+            f"🔥 Por: R$ {new_price:.2f}{drop_text}\n\n"
             f"O preço pode subir novamente a qualquer momento."
         )

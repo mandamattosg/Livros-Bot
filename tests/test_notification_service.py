@@ -79,6 +79,22 @@ class NotificationServiceTests(unittest.TestCase):
         self.assertNotIn("photo", kwargs["data"])
         self.assertNotIn("caption", kwargs["data"])
 
+    def test_build_message_includes_drop_percentage(self) -> None:
+        product = Product(asin="6528101965", title="Livro Teste")
+        drop_event = {"previous_price": Decimal("59.90"), "new_price": Decimal("49.90"), "percentage": Decimal("16.69")}
+
+        message = self.service._build_message(product, drop_event)
+
+        self.assertIn("🔥 Por: R$ 49.90 (-17%)\n\n", message)
+
+    def test_build_message_computes_percentage_when_missing(self) -> None:
+        product = Product(asin="6528101965", title="Livro Teste")
+        drop_event = {"previous_price": Decimal("50.00"), "new_price": Decimal("40.00")}
+
+        message = self.service._build_message(product, drop_event)
+
+        self.assertIn("🔥 Por: R$ 40.00 (-20%)", message)
+
     def test_send_drop_notification_builds_message_and_counts_recipients(self) -> None:
         product = Product(asin="6528101965", title="Livro Teste")
         self.session.add(product)
